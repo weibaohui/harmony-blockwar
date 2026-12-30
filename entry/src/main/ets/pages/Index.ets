@@ -40,6 +40,7 @@ struct Index {
   private rd: Renderer = new Renderer();
   private renderSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private canvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.renderSettings);
+  private canvasReady: boolean = false;
   private cvW: number = 0;
   private cvH: number = 0;
   private timerId: number = -1;
@@ -102,11 +103,17 @@ struct Index {
           .width('100%')
           .height('100%')
           .onReady(() => {
+            this.canvasReady = true;
             this.startLoop();
           })
           .onAreaChange((oldValue: Area, newValue: Area) => {
-            this.cvW = newValue.width as number;
-            this.cvH = newValue.height as number;
+            const w = newValue.width as number;
+            const h = newValue.height as number;
+            if (w !== this.cvW || h !== this.cvH) {
+              this.cvW = w;
+              this.cvH = h;
+              this.startLoop();
+            }
           })
 
         if (this.phase === Phase.Ready) {
@@ -376,7 +383,7 @@ struct Index {
 
   private closeSettings(): void {
     if (this.settingsOpen && this.settingsWasRunning && this.eng.phase === Phase.Paused) {
-      this.eng.resume();
+      this.resumeGame();
     }
     this.settingsOpen = false;
   }
@@ -448,7 +455,7 @@ struct Index {
         .backgroundColor(CYAN)
         .fontColor('#0E1122')
         .onClick(() => {
-          this.eng.resume();
+          this.resumeGame();
         })
       Button('重新开始')
         .width(240)
@@ -470,7 +477,7 @@ struct Index {
         .fontColor(SUB)
         .border({ width: 1, color: CARD_LINE })
         .onClick(() => {
-          this.eng.toMenu();
+          this.returnToMenu();
         })
     }
     .justifyContent(FlexAlign.Center)
@@ -519,7 +526,7 @@ struct Index {
         .fontColor(SUB)
         .border({ width: 1, color: CARD_LINE })
         .onClick(() => {
-          this.eng.toMenu();
+          this.returnToMenu();
         })
     }
     .justifyContent(FlexAlign.Center)
@@ -531,7 +538,7 @@ struct Index {
   // ---------------- 游戏循环 ----------------
 
   private startLoop(): void {
-    if (this.timerId >= 0) {
+    if (!this.canvasReady || this.timerId >= 0) {
       return;
     }
     this.timerId = setInterval(() => {
@@ -624,11 +631,27 @@ struct Index {
         this.warnIn = s;
       }
     }
+
+    // 静止画面绘完最后一帧再停，等待爆破、飘字和道具卡片消失。
+    if (e.phase !== Phase.Running && e.phase !== Phase.Clearing &&
+      e.blasts.length === 0 && (e.toast === '' || now - e.toastAt > 1000) && this.banner === null) {
+      this.stopLoop();
+    }
+  }
+
+  private resumeGame(): void {
+    this.eng.resume();
+    this.startLoop();
+  }
+
+  private returnToMenu(): void {
+    this.eng.toMenu();
+    this.startLoop();
   }
 
   private togglePause(): void {
     if (this.eng.phase === Phase.Paused) {
-      this.eng.resume();
+      this.resumeGame();
     } else if (this.eng.phase === Phase.Running || this.eng.phase === Phase.Clearing) {
       this.eng.pause();
     }
@@ -663,6 +686,7 @@ struct Index {
     this.autopilot = false;
     this.aiFails = 0;
     this.eng.start(mode);
+    this.startLoop();
     this.phase = this.eng.phase;
   }
 
